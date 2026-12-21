@@ -3,15 +3,16 @@ name: Build Universal Circuit Lab Android APK
 
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches:
+      - main
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: universal-circuit-lab-${{ github.ref }}
+  group: ucl-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,26 +22,25 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # 1. Download repository
+
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Node.js
+      # 2. Setup Node.js (NO CACHE)
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
-          cache-dependency-path: package-lock.json
 
-      # 3. Install Java
+      # 3. Setup Java
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. Install Android SDK
+      # 4. Setup Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
@@ -56,10 +56,10 @@ jobs:
           sdkmanager --install "platforms;android-34"
           sdkmanager --install "build-tools;34.0.0"
 
-          echo "Android SDK installation completed."
+          echo "Android SDK ready."
 
-      # 6. Locate and extract source ZIP
-      - name: Locate Universal Circuit Lab source
+      # 6. Find and extract source ZIP
+      - name: Locate and extract project
         id: project
         shell: bash
         run: |
@@ -77,11 +77,9 @@ jobs:
               -print -quit)
 
             if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Source ZIP or package.json not found."
+              echo "ERROR: Source ZIP not found."
               exit 1
             fi
-
-            echo "Extracting: $ZIP_FILE"
 
             mkdir -p "$RUNNER_TEMP/ucl-source"
 
@@ -95,18 +93,16 @@ jobs:
               -print -quit)
 
             if [ -z "$PACKAGE_FILE" ]; then
-              echo "ERROR: package.json missing in source ZIP."
+              echo "ERROR: package.json not found."
               exit 1
             fi
 
             PROJECT_DIR=$(dirname "$PACKAGE_FILE")
-
-            echo "Source extracted successfully."
           fi
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-          echo "Project directory: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
       # 7. Verify project files
       - name: Verify project structure
@@ -117,11 +113,12 @@ jobs:
 
           test -f package.json
           test -f capacitor.config.json
+          test -f web/index.html
 
-          echo "Project structure verified."
+          echo "Project files verified."
 
       # 8. Install dependencies
-      - name: Install project dependencies
+      - name: Install dependencies
         working-directory: ${{ steps.project.outputs.project_dir }}
         shell: bash
         run: |
@@ -133,7 +130,7 @@ jobs:
             npm install
           fi
 
-      # 9. Validate source
+      # 9. Run source checks
       - name: Run source checks
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: npm run check
@@ -143,7 +140,7 @@ jobs:
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: npm test
 
-      # 11. Verify web application
+      # 11. Verify offline application
       - name: Verify offline simulator
         working-directory: ${{ steps.project.outputs.project_dir }}
         shell: bash
@@ -153,10 +150,10 @@ jobs:
           test -d web
           test -f web/index.html
 
-          echo "Offline simulator files verified."
+          echo "Offline simulator verified."
 
       # 12. Generate Android project
-      - name: Generate Capacitor Android project
+      - name: Generate Android project
         working-directory: ${{ steps.project.outputs.project_dir }}
         shell: bash
         run: |
@@ -168,12 +165,12 @@ jobs:
 
           echo "Android project ready."
 
-      # 13. Synchronize offline simulator
+      # 13. Sync simulator with Android
       - name: Sync offline simulator
         working-directory: ${{ steps.project.outputs.project_dir }}
         run: npx cap sync android
 
-      # 14. Configure Gradle
+      # 14. Setup Gradle
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -192,7 +189,7 @@ jobs:
           java -version
           android/gradlew --version
 
-      # 16. Build debug APK and release AAB
+      # 16. Build APK and AAB
       - name: Build Android APK and AAB
         working-directory: ${{ steps.project.outputs.project_dir }}
         shell: bash
@@ -206,7 +203,7 @@ jobs:
             --stacktrace
 
       # 17. Verify APK
-      - name: Verify generated APK
+      - name: Verify APK
         working-directory: ${{ steps.project.outputs.project_dir }}
         shell: bash
         run: |
@@ -215,9 +212,11 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
 
           test -s "$APK"
+
           unzip -t "$APK"
 
-          echo "APK generated successfully."
+          echo "APK successfully generated."
+
           ls -lh "$APK"
 
       # 18. Upload APK
@@ -230,7 +229,7 @@ jobs:
           retention-days: 14
 
       # 19. Upload release AAB
-      - name: Upload Android Release AAB
+      - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         with:
           name: Universal-Circuit-Lab-Release-AAB
@@ -238,12 +237,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # 20. Upload test reports
-      - name: Upload test reports
+      # 20. Upload diagnostic reports
+      - name: Upload diagnostic reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Universal-Circuit-Lab-Test-Reports
+          name: Universal-Circuit-Lab-Build-Reports
           path: |
             ${{ steps.project.outputs.project_dir }}/coverage/
             ${{ steps.project.outputs.project_dir }}/android/app/build/reports/
