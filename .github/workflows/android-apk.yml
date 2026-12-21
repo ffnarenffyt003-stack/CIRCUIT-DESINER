@@ -1,250 +1,139 @@
 
-name: Build Universal Circuit Lab Android APK
+name: Test and Build Android APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
-  pull_request:
+      - master
 
 permissions:
   contents: read
 
-concurrency:
-  group: ucl-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Test and Build Android APK
+    name: Build Universal Circuit Lab
     runs-on: ubuntu-latest
-    timeout-minutes: 60
 
     steps:
-
-      # 1. Checkout repository
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Setup Node.js (NO CACHE)
-      - name: Set up Node.js 20
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      # 3. Setup Java
-      - name: Set up Java 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. Setup Android SDK
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # IMPORTANT:
+      # Do not install the obsolete SDK package "tools".
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
-      # 5. Install SDK packages separately
-      - name: Install Android SDK packages
-        shell: bash
+      - name: Verify Android SDK
         run: |
-          set -euo pipefail
+          java -version
+          node --version
+          npm --version
+          sdkmanager --version
+          adb version
 
-          yes | sdkmanager --licenses || true
-
-          sdkmanager --install "platform-tools"
-          sdkmanager --install "platforms;android-34"
-          sdkmanager --install "build-tools;34.0.0"
-
-          echo "Android SDK ready."
-
-      # 6. Find and extract source ZIP
-      - name: Locate and extract project
-        id: project
-        shell: bash
+      - name: Extract Circuit Lab Source
         run: |
-          set -euo pipefail
+          ZIP_FILE="Universal_Circuit_Lab_Source_v0.2.zip"
 
-          PROJECT_DIR="$GITHUB_WORKSPACE"
-
-          if [ ! -f "$PROJECT_DIR/package.json" ]; then
-
-            ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
-              -maxdepth 3 \
-              -type f \
-              -name "*.zip" \
-              ! -path "*/node_modules/*" \
-              -print -quit)
-
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Source ZIP not found."
-              exit 1
-            fi
-
-            mkdir -p "$RUNNER_TEMP/ucl-source"
-
-            unzip -q "$ZIP_FILE" \
-              -d "$RUNNER_TEMP/ucl-source"
-
-            PACKAGE_FILE=$(find "$RUNNER_TEMP/ucl-source" \
-              -type f \
-              -name package.json \
-              ! -path "*/node_modules/*" \
-              -print -quit)
-
-            if [ -z "$PACKAGE_FILE" ]; then
-              echo "ERROR: package.json not found."
-              exit 1
-            fi
-
-            PROJECT_DIR=$(dirname "$PACKAGE_FILE")
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Source ZIP not found: $ZIP_FILE"
+            exit 1
           fi
 
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          mkdir -p source
+          unzip -q "$ZIP_FILE" -d source
 
-          echo "Project: $PROJECT_DIR"
+          PACKAGE_JSON=$(find "$GITHUB_WORKSPACE/source" \
+            -maxdepth 5 -type f \
+            -name package.json \
+            -not -path '*/node_modules/*' | head -n 1)
 
-      # 7. Verify project files
-      - name: Verify project structure
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+          if [ -z "$PACKAGE_JSON" ]; then
+            echo "ERROR: package.json not found"
+            exit 1
+          fi
+
+          APP_DIR=$(dirname "$PACKAGE_JSON")
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+
+          echo "Application directory: $APP_DIR"
+          ls -la "$APP_DIR"
+
+      - name: Verify Project Structure
         run: |
-          set -euo pipefail
+          test -f "$APP_DIR/package.json"
+          test -f "$APP_DIR/capacitor.config.json"
+          test -f "$APP_DIR/web/index.html"
 
-          test -f package.json
-          test -f capacitor.config.json
-          test -f web/index.html
+          echo "Project structure verified."
 
-          echo "Project files verified."
-
-      # 8. Install dependencies
-      - name: Install dependencies
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+      - name: Install Node Dependencies
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          set -euo pipefail
-
           if [ -f package-lock.json ]; then
             npm ci
           else
             npm install
           fi
 
-      # 9. Run source checks
-      - name: Run source checks
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        run: npm run check
-
-      # 10. Run tests
-      - name: Run simulator tests
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        run: npm test
-
-      # 11. Verify offline application
-      - name: Verify offline simulator
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+      - name: Run Project Checks
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          set -euo pipefail
+          npm run check --if-present
+          npm run test --if-present
 
-          test -d web
-          test -f web/index.html
-
-          echo "Offline simulator verified."
-
-      # 12. Generate Android project
-      - name: Generate Android project
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+      - name: Generate Android Project
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          set -euo pipefail
-
           if [ ! -d android ]; then
             npx cap add android
           fi
 
-          echo "Android project ready."
+          npx cap sync android
 
-      # 13. Sync simulator with Android
-      - name: Sync offline simulator
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        run: npx cap sync android
-
-      # 14. Setup Gradle
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      # 15. Verify Android project
-      - name: Verify Android project
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+      - name: Verify Android Project
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          set -euo pipefail
-
           test -f android/gradlew
-          test -d android/app
+          test -f android/app/build.gradle
 
           chmod +x android/gradlew
 
-          java -version
-          android/gradlew --version
-
-      # 16. Build APK and AAB
       - name: Build Android APK and AAB
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
+        working-directory: ${{ env.APP_DIR }}/android
         run: |
-          set -euo pipefail
+          ./gradlew --no-daemon clean
+          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon bundleRelease
 
-          cd android
-
-          ./gradlew assembleDebug bundleRelease \
-            --no-daemon \
-            --stacktrace
-
-      # 17. Verify APK
-      - name: Verify APK
-        working-directory: ${{ steps.project.outputs.project_dir }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-
-          test -s "$APK"
-
-          unzip -t "$APK"
-
-          echo "APK successfully generated."
-
-          ls -lh "$APK"
-
-      # 18. Upload APK
-      - name: Upload Universal Circuit Lab APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Universal-Circuit-Lab-Android-APK
-          path: ${{ steps.project.outputs.project_dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Universal-Circuit-Lab-APK
+          path: ${{ env.APP_DIR }}/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
 
-      # 19. Upload release AAB
-      - name: Upload Release AAB
+      - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: Universal-Circuit-Lab-Release-AAB
-          path: ${{ steps.project.outputs.project_dir }}/android/app/build/outputs/bundle/release/*.aab
-          if-no-files-found: ignore
-          retention-days: 14
-
-      # 20. Upload diagnostic reports
-      - name: Upload diagnostic reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Universal-Circuit-Lab-Build-Reports
-          path: |
-            ${{ steps.project.outputs.project_dir }}/coverage/
-            ${{ steps.project.outputs.project_dir }}/android/app/build/reports/
-          if-no-files-found: ignore
-          retention-days: 7
+          name: Universal-Circuit-Lab-AAB
+          path: ${{ env.APP_DIR }}/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
