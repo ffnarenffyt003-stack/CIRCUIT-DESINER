@@ -1,0 +1,93 @@
+# Universal Circuit Lab — source milestone 0.2
+
+An original, offline-first electronics workspace and Android packaging project. This is not a copy of Wokwi and does not include Wokwi's proprietary simulator engine or assets.
+
+## What is now implemented
+
+- Responsive offline web workspace with breadboard-style and schematic-style layout modes.
+- Component palette with 30 common visual components, search, add, drag, select, edit and delete.
+- Component-to-GPIO assignment for indicator/actuator parts; the default LED assignment is D13.
+- Visual component links, local project save/restore, `.ucl.json` export and JSON component-pack import.
+- Beginner/professional editor mode and an Arduino Blink example.
+- **Working Arduino API subset interpreter** for a limited and explicit set of commands:
+  - `pinMode(pin, OUTPUT | INPUT | INPUT_PULLUP)`
+  - `digitalWrite(pin, HIGH | LOW)`
+  - `analogWrite(pin, 0..255)`
+  - `delay(milliseconds)`
+  - `Serial.begin(baud)`, `Serial.print(value)`, `Serial.println(value)`
+  - global numeric `const int` / common integer declarations used as pin constants
+  - `setup()` runs once, `loop()` repeats, with pause/resume/stop and single-step controls for supported statements.
+- GPIO state drives the assigned visual output components, and the pin oscilloscope plots the selected pin's digital/PWM value.
+- Sketch validation rejects unsupported syntax instead of silently pretending to compile it.
+- Basic circuit checks for invalid GPIO assignments and missing wire endpoints.
+- Custom development-board profile with architecture label and GPIO count.
+- GitHub Actions workflow to run tests and build an Android debug APK plus an unsigned release AAB.
+
+## Honest support limits
+
+This milestone is **not yet a full microcontroller simulator**. The runner is a JavaScript interpreter for the Arduino API subset above. It is not a native C/C++ compiler, does not generate ELF/HEX firmware, and does not execute AVR instructions. It does not currently implement `if`, `for`, `while`, `digitalRead` conditions, interrupts, timers, I2C/SPI/UART device models, analog circuit solving, SPICE, or timing-accurate electrical behavior.
+
+Uno, Nano and Mega can run that limited interpreter; they do not yet have separate CPU-accurate implementations. ESP32 variants, RP2040, STM32 and PIC can be selected and designed around, but are **design-only** in this milestone. The custom board creator saves a profile; it is not yet a PCB CAD tool and does not produce Gerber files. The schematic view is a workspace layout, not a full EDA schematic editor. The oscilloscope displays simulated GPIO values only. Single-step is a statement-level stepping aid, not a source debugger with breakpoints or variable watches. Output parts are simple GPIO indicators, not accurate motor/servo/analog device models.
+
+See [`engine-support.json`](engine-support.json) for the exact support matrix and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the engineering sequence required to complete additional MCU engines and electrical modeling.
+
+## Run in a browser
+
+1. Open the `web/` folder through a local HTTP server (recommended; browser ES modules are not reliably loaded from `file://`).
+2. Install Node.js 20 or later.
+3. Run:
+
+   ```bash
+   npm install
+   npm start
+   ```
+
+4. Open `http://localhost:8080`.
+
+No runtime CDN, remote fonts, or external web APIs are used by the application.
+
+## Run tests
+
+```bash
+npm install
+npm run check
+npm test
+```
+
+## Build Android APK with GitHub Actions (phone-friendly)
+
+The workflow supports either a normal source upload or a single ZIP upload.
+
+**Phone-only ZIP route:**
+
+1. Create a new GitHub repository with the default branch named `main`.
+2. Upload `Universal_Circuit_Lab_Source_v0.2.zip` to the repository root.
+3. In GitHub, choose **Add file → Create new file** and name it exactly `.github/workflows/android-apk.yml`.
+4. Open the supplied `Universal_Circuit_Lab_Android_Workflow.yml`, copy its complete contents into the new GitHub file, and commit it. The workflow detects and extracts the ZIP automatically.
+5. Open **Actions** → **Build Universal Circuit Lab Android APK**. Run the workflow manually if it has not started automatically.
+6. Open the completed run, find **Artifacts**, and download `universal-circuit-lab-android-...`.
+7. Extract the artifact ZIP and install `app-debug.apk` on your phone. Allow installation from the browser/file manager when Android asks.
+
+**Extracted-source route:** upload the project contents with their folder structure preserved, including `.github/workflows/android-apk.yml`, then run the workflow from the Actions tab.
+
+The workflow also uploads `app-release.aab`, but it is **unsigned**. Google Play publishing requires a properly signed release bundle and Play Console setup; the debug APK is for testing only. Do not upload the debug APK to Play Store.
+
+## GitHub Actions workflow
+
+The file [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) installs Node 20, Java 17 and Android SDK packages, runs tests, creates the Capacitor Android project, syncs the offline web app and builds the APK/AAB.
+
+## Project map
+
+- `web/index.html` — application interface.
+- `web/simulator/arduino-subset.js` — supported Arduino API interpreter and validator.
+- `index.html` — root convenience copy of the web interface.
+- `extras/Universal_Circuit_Lab_Standalone.html` — one-file offline preview (the complete project ZIP is preferred for Android building).
+- `tests/` — automated tests for the supported subset.
+- `engine-support.json` — MCU capability status.
+- `component-packs/` — offline component catalogue definitions.
+- `capacitor.config.json` — Android app identity and web asset location.
+- `.github/workflows/android-apk.yml` — cloud Android build.
+
+## Licensing and integration notes
+
+The project is original. Before adding third-party CPU emulators, compiler toolchains, component models or PCB libraries, review their licenses, mobile/ARM compatibility and redistribution terms. Do not assume a visual component symbol supplies its electrical simulation model.
